@@ -59,6 +59,8 @@ export function middleware(req: NextRequest) {
   return res;
 }
 
+export const runtime = "nodejs";
+
 export const config = {
   matcher: [
     {
