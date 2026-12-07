@@ -193,7 +193,21 @@ const schema = z.object({
 export type Config = z.infer<typeof schema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = schema.safeParse(env);
+  // Support compose-style LMS_* variable names when unprefixed keys are omitted (e.g. importing deploy/compose/.env into Vercel).
+  const normalized: NodeJS.ProcessEnv = {
+    ...env,
+    JWT_SECRET: env.JWT_SECRET ?? env.LMS_JWT_SECRET,
+    REFRESH_SECRET: env.REFRESH_SECRET ?? env.LMS_REFRESH_SECRET,
+    TOTP_ENCRYPTION_KEY: env.TOTP_ENCRYPTION_KEY ?? env.LMS_TOTP_ENCRYPTION_KEY,
+    PRODUCT_NAME: env.PRODUCT_NAME ?? env.LMS_PRODUCT_NAME,
+    STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY ?? env.LMS_STRIPE_SECRET_KEY,
+    STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET ?? env.LMS_STRIPE_WEBHOOK_SECRET,
+    RAZORPAY_KEY_SECRET: env.RAZORPAY_KEY_SECRET ?? env.LMS_RAZORPAY_KEY_SECRET,
+    RAZORPAY_WEBHOOK_SECRET: env.RAZORPAY_WEBHOOK_SECRET ?? env.LMS_RAZORPAY_WEBHOOK_SECRET,
+    EVS_PLAYBACK_KEY: env.EVS_PLAYBACK_KEY ?? env.LMS_EVS_PLAYBACK_KEY,
+    EVS_WEBHOOK_SECRET: env.EVS_WEBHOOK_SECRET ?? env.LMS_EVS_WEBHOOK_SECRET,
+  };
+  const parsed = schema.safeParse(normalized);
   if (!parsed.success) {
     const lines = parsed.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`);
     throw new Error(`Invalid configuration:\n${lines.join("\n")}`);

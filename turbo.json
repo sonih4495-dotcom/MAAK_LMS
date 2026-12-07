@@ -1,5 +1,28 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalPassThroughEnv": [
+    "DATABASE_URL",
+    "DB_POOL_MAX",
+    "PRODUCT_NAME",
+    "PUBLIC_API_URL",
+    "APP_WEB_URL",
+    "API_INTERNAL_URL",
+    "MEDIA_ORIGINS",
+    "VIDEO_ORIGINS",
+    "VERCEL",
+    "VERCEL_URL",
+    "LMS_JWT_SECRET",
+    "LMS_REFRESH_SECRET",
+    "LMS_TOTP_ENCRYPTION_KEY",
+    "LMS_DEMO_PASSWORD",
+    "LMS_STRIPE_SECRET_KEY",
+    "LMS_STRIPE_WEBHOOK_SECRET",
+    "LMS_RAZORPAY_KEY_SECRET",
+    "LMS_RAZORPAY_WEBHOOK_SECRET",
+    "LMS_EVS_PLAYBACK_KEY",
+    "LMS_EVS_WEBHOOK_SECRET",
+    "LMS_PRODUCT_NAME"
+  ],
   "tasks": {
     "build": {
       "dependsOn": [

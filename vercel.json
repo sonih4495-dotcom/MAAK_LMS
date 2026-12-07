@@ -15,28 +15,7 @@
     },
     "api": {
       "root": "apps/api",
-      "framework": "express",
-      "bindings": [
-        {
-          "type": "service",
-          "service": "stubs",
-          "format": "url",
-          "env": "STUBS_URL"
-        }
-      ]
-    },
-    "stubs": {
-      "root": "apps/stubs",
-      "runtime": "node",
-      "entrypoint": "server.mjs",
-      "bindings": [
-        {
-          "type": "service",
-          "service": "api",
-          "format": "url",
-          "env": "API_INTERNAL_URL"
-        }
-      ]
+      "framework": "express"
     }
   },
   "rewrites": [
