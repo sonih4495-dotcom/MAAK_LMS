@@ -193,9 +193,16 @@ const schema = z.object({
 export type Config = z.infer<typeof schema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const vercelHosts = [env.VERCEL_PROJECT_PRODUCTION_URL, env.VERCEL_BRANCH_URL, env.VERCEL_URL]
+    .map((h) => h?.trim().replace(/^https?:\/\//, "").replace(/\/+$/, ""))
+    .filter((h): h is string => Boolean(h));
+  const vercelOrigins = [...new Set(vercelHosts.map((h) => `https://${h}`))];
+
   // Support compose-style LMS_* variable names when unprefixed keys are omitted (e.g. importing deploy/compose/.env into Vercel).
   const normalized: NodeJS.ProcessEnv = {
     ...env,
+    APP_WEB_URL: env.APP_WEB_URL ?? (env.VERCEL === "1" && vercelOrigins[0] ? vercelOrigins[0] : undefined),
+    CORS_ORIGINS: env.CORS_ORIGINS ?? (env.VERCEL === "1" && vercelOrigins.length ? vercelOrigins.join(",") : undefined),
     JWT_SECRET: env.JWT_SECRET ?? env.LMS_JWT_SECRET,
     REFRESH_SECRET: env.REFRESH_SECRET ?? env.LMS_REFRESH_SECRET,
     TOTP_ENCRYPTION_KEY: env.TOTP_ENCRYPTION_KEY ?? env.LMS_TOTP_ENCRYPTION_KEY,

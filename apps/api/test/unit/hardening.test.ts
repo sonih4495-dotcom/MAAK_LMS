@@ -52,6 +52,24 @@ describe("production guard", () => {
     const c = loadConfig({ RATE_LIMITS: "off", RATE_LIMIT_STORE: "redis", DEMO_PASSWORD: "x", MIGRATIONS_DIR: "/m" });
     expect(c).toMatchObject({ RATE_LIMITS: "off", RATE_LIMIT_STORE: "redis", DEMO_PASSWORD: "x", MIGRATIONS_DIR: "/m" });
   });
+
+  test("on Vercel, APP_WEB_URL and CORS_ORIGINS derive automatically from Vercel host vars", () => {
+    const { APP_WEB_URL: _a, CORS_ORIGINS: _c, ...base } = prodBase;
+    const c = loadConfig({
+      ...base,
+      VERCEL: "1",
+      VERCEL_PROJECT_PRODUCTION_URL: "maaklms.vercel.app",
+      VERCEL_BRANCH_URL: "maaklms-git-main-hiren-soni.vercel.app",
+      VERCEL_URL: "maaklms-abc123-hiren-soni.vercel.app",
+    });
+    expect(c.APP_WEB_URL).toBe("https://maaklms.vercel.app");
+    expect(c.CORS_ORIGINS).toEqual([
+      "https://maaklms.vercel.app",
+      "https://maaklms-git-main-hiren-soni.vercel.app",
+      "https://maaklms-abc123-hiren-soni.vercel.app",
+    ]);
+    expect(assertProductionConfig(c)).toEqual([]);
+  });
 });
 
 describe("database connection default", () => {
