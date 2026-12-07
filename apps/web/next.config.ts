@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
   // local emulator); optimising them would cache past their expiry.
   images: { unoptimized: true },
   async rewrites() {
+    // On Vercel Services, top-level vercel.json rewrites route /api/(.*) directly
+    // to the api service, and bindings are not available at build time.
+    if (process.env.VERCEL === "1") return [];
     return [
       { source: "/api/:path*", destination: `${apiInternal}/api/:path*` },
     ];

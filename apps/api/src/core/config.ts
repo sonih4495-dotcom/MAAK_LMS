@@ -125,7 +125,9 @@ const schema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-2.5-flash"),
   GEMINI_BASE_URL: z.string().default("https://generativelanguage.googleapis.com/v1beta"),
-  AI_STUB_URL: z.string().default("http://localhost:5119"),
+  AI_STUB_URL: z.string().url().default("http://localhost:5119"),
+  /** Bound internal URL for apps/stubs on Vercel Services. */
+  STUBS_URL: z.string().url().optional(),
 
   /**
    * Stripe (cards worldwide). Unset STRIPE_SECRET_KEY = Stripe off. STRIPE_API_BASE points
@@ -196,7 +198,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const lines = parsed.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`);
     throw new Error(`Invalid configuration:\n${lines.join("\n")}`);
   }
-  return parsed.data;
+  const resolved = { ...parsed.data };
+  if (resolved.STUBS_URL) {
+    if (!env.AI_STUB_URL) resolved.AI_STUB_URL = resolved.STUBS_URL;
+    if (!env.PUSH_STUB_URL) resolved.PUSH_STUB_URL = resolved.STUBS_URL;
+  }
+  return resolved;
 }
 
 export const config: Config = loadConfig();

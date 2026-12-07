@@ -144,18 +144,20 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", 
 /** Configuration from the environment; every field can be changed later on `stub.config`. */
 export function configFromEnv(env = process.env) {
   const port = Number(env.PORT || 5119);
+  const apiBase = env.API_INTERNAL_URL?.trim();
+  const apiWebhook = (pathSuffix) => (apiBase ? new URL(pathSuffix, apiBase).toString() : `http://api:5026${pathSuffix}`);
   return {
     publicUrl: (env.STUB_PUBLIC_URL || `http://localhost:${port}`).replace(/\/$/, ""),
     stripeSecretKey: env.STRIPE_SECRET_KEY || "",
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || "whsec_local_stub",
-    stripeWebhookTarget: env.STUB_WEBHOOK_TARGET || "http://api:5026/api/webhooks/stripe",
+    stripeWebhookTarget: env.STUB_WEBHOOK_TARGET || apiWebhook("/api/webhooks/stripe"),
     razorpayKeyId: env.RAZORPAY_KEY_ID || "rzp_test_stub",
     razorpayKeySecret: env.RAZORPAY_KEY_SECRET || "rzp_stub_secret",
     razorpayWebhookSecret: env.RAZORPAY_WEBHOOK_SECRET || "rzp_stub_webhook_secret",
-    razorpayWebhookTarget: env.STUB_RAZORPAY_WEBHOOK_TARGET || "http://api:5026/api/webhooks/razorpay",
+    razorpayWebhookTarget: env.STUB_RAZORPAY_WEBHOOK_TARGET || apiWebhook("/api/webhooks/razorpay"),
     evsKeys: [env.EVS_PLAYBACK_KEY, env.EVS_READ_KEY].filter(Boolean),
     evsWebhookSecret: env.EVS_WEBHOOK_SECRET || "evs_stub_webhook_secret",
-    evsWebhookTarget: env.STUB_EVS_WEBHOOK_TARGET || "http://api:5026/api/webhooks/evs",
+    evsWebhookTarget: env.STUB_EVS_WEBHOOK_TARGET || apiWebhook("/api/webhooks/evs"),
   };
 }
 
@@ -1021,6 +1023,14 @@ export function startStubs(options = {}) {
       resolve({ url, port: addr.port, config: stubs.config, state: stubs.state, close: () => new Promise((r) => server.close(() => r())) });
     });
   });
+}
+
+let vercelStubs = null;
+
+/** Serverless handler for Vercel Services (`runtime: "node"`). */
+export default function handler(req, res) {
+  if (!vercelStubs) vercelStubs = createStubs(configFromEnv());
+  return vercelStubs.handler(req, res);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

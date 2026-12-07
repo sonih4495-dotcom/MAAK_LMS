@@ -8,6 +8,7 @@
 process.env.TZ = "UTC";
 
 import http from "node:http";
+import express from "express";
 import { createApp } from "./app";
 import { assertProductionConfig, productionWarnings, config } from "./core/config";
 import { captureError, logger } from "./core/logger";
@@ -16,7 +17,9 @@ import { closeQueues } from "./jobs/registry";
 import { closeDb, initDbTypes } from "./db/kysely";
 import { registerAllJobs } from "./jobs";
 
-async function main(): Promise<void> {
+let readyPromise: Promise<void> | null = null;
+
+async function initRuntime(): Promise<void> {
   for (const problem of assertProductionConfig()) logger.warn(`config: ${problem}`);
   for (const warning of productionWarnings()) logger.warn(`config: ${warning}`);
   if (config.MIGRATE_ON_BOOT) {
@@ -25,6 +28,33 @@ async function main(): Promise<void> {
   }
   await initDbTypes();
   registerAllJobs();
+}
+
+function ensureRuntimeReady(): Promise<void> {
+  if (!readyPromise) {
+    readyPromise = initRuntime().catch((err) => {
+      readyPromise = null;
+      throw err;
+    });
+  }
+  return readyPromise;
+}
+
+const isVercel = process.env.VERCEL === "1";
+
+const vercelApp = express();
+if (isVercel) {
+  vercelApp.set("trust proxy", config.TRUST_PROXY);
+  vercelApp.use((_req, _res, next) => {
+    void ensureRuntimeReady().then(() => next(), next);
+  });
+  vercelApp.use(createApp());
+}
+
+export default vercelApp;
+
+async function main(): Promise<void> {
+  await initRuntime();
 
   const app = createApp();
   const server = http.createServer(app);
@@ -48,9 +78,11 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => void shutdown("SIGINT"));
 }
 
-process.on("unhandledRejection", (err) => captureError(err, { where: "unhandledRejection" }));
+if (!isVercel) {
+  process.on("unhandledRejection", (err) => captureError(err, { where: "unhandledRejection" }));
 
-main().catch((err) => {
-  captureError(err, { where: "boot" });
-  process.exit(1);
-});
+  main().catch((err) => {
+    captureError(err, { where: "boot" });
+    process.exit(1);
+  });
+}
