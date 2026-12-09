@@ -57,7 +57,7 @@ function useScrollSpy(ids: readonly string[], enabled: boolean): [string, (id: s
   return [active, go];
 }
 
-export function CoursePage({ slug }: { slug: string }) {
+export function CoursePage({ slug, initialCourse }: { slug: string; initialCourse?: CourseDetail | null }) {
   const { status } = useAuth();
   const { currency, ready } = useDisplayCurrency();
   const q = useQuery({
@@ -67,18 +67,19 @@ export function CoursePage({ slug }: { slug: string }) {
   });
   const [preview, setPreview] = useState<CurriculumItemPublic | null>(null);
   const { toggle } = useSaveCourse();
+  const courseData = q.data ?? initialCourse ?? null;
   const ids = SECTIONS.map((s) => s.value);
-  const [active, go] = useScrollSpy(ids, !!q.data);
+  const [active, go] = useScrollSpy(ids, !!courseData);
 
-  if (q.isError) {
+  if (q.isError && !courseData) {
     return (
       <main id="main" className="mx-auto max-w-[1200px] px-4 py-16 sm:px-6">
         {isApiError(q.error) && q.error.status === 404 ? <NotFoundState title="This course is not available" description="It may have been unpublished, or the link may be wrong." /> : <ErrorState error={q.error} onRetry={() => void q.refetch()} />}
       </main>
     );
   }
-  if (!q.data) return <CoursePageSkeleton />;
-  const c = q.data;
+  if (!courseData) return <CoursePageSkeleton />;
+  const c = courseData;
   const onSave = c.viewer ? () => toggle(c) : undefined;
 
   return (

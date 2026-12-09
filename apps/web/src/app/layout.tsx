@@ -4,19 +4,24 @@ import "./globals.css";
 import { display, sans } from "./fonts";
 import { Providers } from "@/lib/providers";
 import { serverEnv } from "@/lib/runtime-env";
+import { publicOrigin } from "@/lib/server-api";
 import { THEME_BOOT } from "@/lib/stores/theme";
 
 // Per request: the product name and /env.js come from the container's environment,
 // and the CSP nonce is per response.
 export const dynamic = "force-dynamic";
 
-export function generateMetadata(): Metadata {
+export async function generateMetadata(): Promise<Metadata> {
   const name = serverEnv().productName;
+  const origin = await publicOrigin();
+  const description = `${name}: courses you can finish. Video lessons, quizzes, graded projects and certificates, at your own pace.`;
   return {
+    metadataBase: new URL(origin),
     title: { default: name, template: `%s | ${name}` },
-    description: `${name}: courses you can finish. Video lessons, quizzes, graded projects and certificates, at your own pace.`,
-    openGraph: { siteName: name, type: "website" },
-    twitter: { card: "summary_large_image" },
+    description,
+    robots: { index: true, follow: true },
+    openGraph: { siteName: name, type: "website", title: name, description, images: [{ url: "/logo.webp", alt: name }] },
+    twitter: { card: "summary_large_image", title: name, description, images: ["/logo.webp"] },
     icons: { icon: "/logo.webp" },
   };
 }

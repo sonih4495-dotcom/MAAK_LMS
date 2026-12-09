@@ -13,7 +13,6 @@
  * its learner, the course's staff and platform staff only.
  */
 import type { Media, UploadPurpose } from "@open-lms/types";
-import sharp from "sharp";
 import { type Actor, isStaff, requireActive } from "../core/context";
 import { withEffects } from "../core/effects";
 import { badRequest, conflict, HttpError, notFound } from "../core/errors";
@@ -202,6 +201,7 @@ export async function processUpload(uploadId: string): Promise<void> {
     }
     await store.put(row.storage_key, processed.data, row.mime_type);
     const thumbKey = `${row.storage_key}.thumb.webp`;
+    const { default: sharp } = await import("sharp");
     const thumb = await sharp(processed.data, { animated: false }).resize({ width: THUMB_WIDTH, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
     await store.put(thumbKey, thumb, "image/webp");
     await mediaRepo.transition(row.id, ["COMPLETE"], {
@@ -227,6 +227,7 @@ export async function processUpload(uploadId: string): Promise<void> {
 }
 
 async function reencodeImage(input: Buffer, mime: string): Promise<{ data: Buffer; width: number; height: number }> {
+  const { default: sharp } = await import("sharp");
   const animated = mime === "image/gif" || mime === "image/webp";
   let pipeline = sharp(input, { animated, failOn: "error" }).rotate();
   if (mime === "image/jpeg") pipeline = pipeline.jpeg({ quality: 88, mozjpeg: true });

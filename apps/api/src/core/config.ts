@@ -183,6 +183,7 @@ const schema = z.object({
   EVS_WEBHOOK_SECRET: z.string().optional(),
 
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  VERCEL: z.string().optional(),
 
   /** demo:seed only: the password every demo account gets (random and printed when unset). */
   DEMO_PASSWORD: z.string().optional(),
@@ -198,21 +199,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     .filter((h): h is string => Boolean(h));
   const vercelOrigins = [...new Set(vercelHosts.map((h) => `https://${h}`))];
 
+  const isVercel = env.VERCEL === "1";
+
   // Support compose-style LMS_* variable names when unprefixed keys are omitted (e.g. importing deploy/compose/.env into Vercel).
   const normalized: NodeJS.ProcessEnv = {
     ...env,
-    APP_WEB_URL: env.APP_WEB_URL ?? (env.VERCEL === "1" && vercelOrigins[0] ? vercelOrigins[0] : undefined),
-    CORS_ORIGINS: env.CORS_ORIGINS ?? (env.VERCEL === "1" && vercelOrigins.length ? vercelOrigins.join(",") : undefined),
-    JWT_SECRET: env.JWT_SECRET ?? env.LMS_JWT_SECRET,
-    REFRESH_SECRET: env.REFRESH_SECRET ?? env.LMS_REFRESH_SECRET,
-    TOTP_ENCRYPTION_KEY: env.TOTP_ENCRYPTION_KEY ?? env.LMS_TOTP_ENCRYPTION_KEY,
-    PRODUCT_NAME: env.PRODUCT_NAME ?? env.LMS_PRODUCT_NAME,
-    STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY ?? env.LMS_STRIPE_SECRET_KEY,
-    STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET ?? env.LMS_STRIPE_WEBHOOK_SECRET,
-    RAZORPAY_KEY_SECRET: env.RAZORPAY_KEY_SECRET ?? env.LMS_RAZORPAY_KEY_SECRET,
-    RAZORPAY_WEBHOOK_SECRET: env.RAZORPAY_WEBHOOK_SECRET ?? env.LMS_RAZORPAY_WEBHOOK_SECRET,
-    EVS_PLAYBACK_KEY: env.EVS_PLAYBACK_KEY ?? env.LMS_EVS_PLAYBACK_KEY,
-    EVS_WEBHOOK_SECRET: env.EVS_WEBHOOK_SECRET ?? env.LMS_EVS_WEBHOOK_SECRET,
+    APP_WEB_URL: env.APP_WEB_URL ?? (isVercel && vercelOrigins[0] ? vercelOrigins[0] : undefined),
+    PUBLIC_API_URL: env.PUBLIC_API_URL ?? (isVercel && vercelOrigins[0] ? vercelOrigins[0] : undefined),
+    CORS_ORIGINS: env.CORS_ORIGINS ?? (isVercel && vercelOrigins.length ? vercelOrigins.join(",") : undefined),
+    JOBS_MODE: env.JOBS_MODE ?? (isVercel && !env.REDIS_URL ? "inline" : undefined),
+    JWT_SECRET: (env.JWT_SECRET ?? env.LMS_JWT_SECRET)?.trim(),
+    REFRESH_SECRET: (env.REFRESH_SECRET ?? env.LMS_REFRESH_SECRET)?.trim(),
+    TOTP_ENCRYPTION_KEY: (env.TOTP_ENCRYPTION_KEY ?? env.LMS_TOTP_ENCRYPTION_KEY)?.trim(),
+    PRODUCT_NAME: (env.PRODUCT_NAME ?? env.LMS_PRODUCT_NAME)?.trim(),
+    STRIPE_SECRET_KEY: (env.STRIPE_SECRET_KEY ?? env.LMS_STRIPE_SECRET_KEY)?.trim(),
+    STRIPE_WEBHOOK_SECRET: (env.STRIPE_WEBHOOK_SECRET ?? env.LMS_STRIPE_WEBHOOK_SECRET)?.trim(),
+    RAZORPAY_KEY_SECRET: (env.RAZORPAY_KEY_SECRET ?? env.LMS_RAZORPAY_KEY_SECRET)?.trim(),
+    RAZORPAY_WEBHOOK_SECRET: (env.RAZORPAY_WEBHOOK_SECRET ?? env.LMS_RAZORPAY_WEBHOOK_SECRET)?.trim(),
+    EVS_PLAYBACK_KEY: (env.EVS_PLAYBACK_KEY ?? env.LMS_EVS_PLAYBACK_KEY)?.trim(),
+    EVS_WEBHOOK_SECRET: (env.EVS_WEBHOOK_SECRET ?? env.LMS_EVS_WEBHOOK_SECRET)?.trim(),
   };
   const parsed = schema.safeParse(normalized);
   if (!parsed.success) {
@@ -235,9 +240,10 @@ export const isTest = config.NODE_ENV === "test";
 /** The two rate-limit switches, read from the environment on every call (tests flip them). */
 export function rateLimitEnv(env: NodeJS.ProcessEnv = process.env): { enabled: boolean; store: "memory" | "redis" } {
   const parsed = schema.pick({ RATE_LIMITS: true, RATE_LIMIT_STORE: true }).parse({ RATE_LIMITS: env.RATE_LIMITS, RATE_LIMIT_STORE: env.RATE_LIMIT_STORE });
+  const memoryDefault = (isTest || (env.VERCEL === "1" && !env.REDIS_URL)) && parsed.RATE_LIMIT_STORE !== "redis";
   return {
     enabled: (parsed.RATE_LIMITS ?? (isTest ? "off" : "on")) !== "off",
-    store: isTest && parsed.RATE_LIMIT_STORE !== "redis" ? "memory" : "redis",
+    store: memoryDefault ? "memory" : "redis",
   };
 }
 
@@ -269,11 +275,12 @@ export function assertProductionConfig(c: Config = config): string[] {
   if (c.TOTP_ENCRYPTION_KEY === DEV_DEFAULTS.TOTP_ENCRYPTION_KEY) problems.push("TOTP_ENCRYPTION_KEY is not set (the development default is derived from a public constant)");
   if (!c.CORS_ORIGINS.length) problems.push("CORS_ORIGINS is not set");
   if (/localhost|127\.0\.0\.1/.test(c.APP_WEB_URL)) problems.push("APP_WEB_URL points at localhost");
-  if (c.STORAGE === "local") problems.push("STORAGE=local keeps media on the container disk; use STORAGE=s3");
+  const serverless = c.VERCEL === "1";
+  if (!serverless && c.STORAGE === "local") problems.push("STORAGE=local keeps media on the container disk; use STORAGE=s3");
   if (c.STORAGE === "s3" && !c.S3_BUCKET) problems.push("STORAGE=s3 but S3_BUCKET is not set");
-  if (c.MAIL_MODE === "outbox") problems.push("MAIL_MODE=outbox writes mail to disk instead of sending it");
+  if (!serverless && c.MAIL_MODE === "outbox") problems.push("MAIL_MODE=outbox writes mail to disk instead of sending it");
   if (c.MAIL_MODE !== "outbox" && !c.MAIL_FROM) problems.push("MAIL_FROM is not set");
-  if (c.JOBS_MODE === "inline") problems.push("JOBS_MODE=inline runs background work on the request path");
+  if (!serverless && c.JOBS_MODE === "inline") problems.push("JOBS_MODE=inline runs background work on the request path");
   if (c.AI_PROVIDER === "stub") problems.push("AI_PROVIDER=stub is a test double");
   if (c.PUSH_PROVIDER === "stub") problems.push("PUSH_PROVIDER=stub is a test double");
   if (c.BCRYPT_ROUNDS < 12) problems.push("BCRYPT_ROUNDS below 12 weakens stored passwords");
@@ -289,6 +296,11 @@ export function assertProductionConfig(c: Config = config): string[] {
  */
 export function productionWarnings(c: Config = config): string[] {
   const warnings: string[] = [];
+  if (c.VERCEL === "1") {
+    if (c.STORAGE === "local") warnings.push("STORAGE=local on Vercel uses ephemeral /tmp storage; set STORAGE=s3 and S3_BUCKET for persistent uploads");
+    if (c.MAIL_MODE === "outbox") warnings.push("MAIL_MODE=outbox on Vercel does not send real emails; configure MAIL_MODE=smtp or ses");
+    if (c.JOBS_MODE === "inline") warnings.push("JOBS_MODE=inline on Vercel runs background jobs in-process; set REDIS_URL for BullMQ queues");
+  }
   if (!stripeEnabled(c) && !razorpayEnabled(c)) warnings.push("no payment gateway is configured (STRIPE_SECRET_KEY or RAZORPAY_KEY_ID): paid courses cannot be sold");
   if (stripeEnabled(c) && !c.STRIPE_WEBHOOK_SECRET) warnings.push("STRIPE_WEBHOOK_SECRET is not set: Stripe payments would never be confirmed by webhook");
   if (razorpayEnabled(c) && !c.RAZORPAY_WEBHOOK_SECRET) warnings.push("RAZORPAY_WEBHOOK_SECRET is not set: Razorpay payments would never be confirmed by webhook");

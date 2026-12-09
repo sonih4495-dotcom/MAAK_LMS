@@ -19,15 +19,15 @@ import { useDisplayCurrency } from "@/lib/currency";
 import { formatMoney } from "@/lib/money";
 import { qk } from "@/lib/query-keys";
 
-export function PlansPage() {
+export function PlansPage({ initialPlans }: { initialPlans?: Plan[] | null } = {}) {
   return (
     <Suspense fallback={<PlansSkeleton />}>
-      <Plans />
+      <Plans initialPlans={initialPlans} />
     </Suspense>
   );
 }
 
-function Plans() {
+function Plans({ initialPlans }: { initialPlans?: Plan[] | null }) {
   const { currency, ready } = useDisplayCurrency();
   const { user } = useAuth();
   const router = useRouter();
@@ -39,7 +39,8 @@ function Plans() {
     enabled: ready,
     placeholderData: (prev) => prev,
   });
-  const plans = q.data ?? [];
+  const plans = q.data ?? initialPlans ?? [];
+  const showLoading = !initialPlans && (q.isPending || !ready);
   const intervals = availableIntervals(plans);
   const wanted: BillingInterval = params.get("interval") === "year" ? "YEAR" : "MONTH";
   const interval: BillingInterval = intervals.includes(wanted) ? wanted : (intervals[0] ?? "MONTH");
@@ -56,9 +57,9 @@ function Plans() {
     <Page>
       <PageHeader title="Plans" lead="One subscription opens every course included in the plan. Cancel any time; your progress and certificates stay yours." actions={<CurrencyMenu />} />
       {sub ? <CurrentPlan sub={sub} /> : null}
-      {q.isPending || !ready ? (
+      {showLoading ? (
         <PlansSkeleton bare />
-      ) : q.isError ? (
+      ) : q.isError && !initialPlans ? (
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       ) : plans.length === 0 ? (
         <EmptyState title="No plans on sale right now" description="Courses can still be bought one at a time." action={<Button asChild variant="outline"><Link href="/courses">Browse courses</Link></Button>} />

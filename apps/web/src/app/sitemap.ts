@@ -25,7 +25,7 @@ export const revalidate = 600;
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const origin = await publicOrigin();
   const [courses, bundles, instructors] = await Promise.all([all("courses"), all("bundles"), all("instructors")]);
-  const fixed: MetadataRoute.Sitemap = ["/", "/courses", "/bundles", "/plans"].map((p) => ({ url: `${origin}${p}`, changeFrequency: "daily", priority: p === "/" ? 1 : 0.8 }));
+  const fixed: MetadataRoute.Sitemap = ["/", "/courses", "/bundles", "/plans", "/verify"].map((p) => ({ url: `${origin}${p}`, changeFrequency: "daily", priority: p === "/" ? 1 : 0.8 }));
   const dyn = (list: Entry[], priority: number): MetadataRoute.Sitemap => list.map((e) => ({ url: `${origin}${e.path}`, lastModified: e.updatedAt, priority }));
   return [...fixed, ...dyn(courses, 0.9), ...dyn(bundles, 0.7), ...dyn(instructors, 0.5)];
 }

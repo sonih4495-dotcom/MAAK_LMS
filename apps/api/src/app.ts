@@ -87,11 +87,13 @@ export function createApp() {
     res.json({ ok: true });
   });
 
-  /** Readiness: Postgres and Redis answer. The load balancer health check. */
+  /** Readiness: Postgres (and Redis when configured) answer. */
   app.get("/api/ready", async (_req, res) => {
     try {
       await db.selectNoFrom((eb) => eb.val(1).as("one")).execute();
-      await redis().ping();
+      if (!(process.env.VERCEL === "1" && !process.env.REDIS_URL)) {
+        await redis().ping();
+      }
       res.json({ ok: true });
     } catch (err) {
       captureError(err, { where: "ready" });

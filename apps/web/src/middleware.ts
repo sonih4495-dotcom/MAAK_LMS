@@ -64,7 +64,7 @@ export const runtime = "nodejs";
 export const config = {
   matcher: [
     {
-      source: "/((?!api|_next/static|_next/image|env.js|icon.svg|favicon.ico).*)",
+      source: "/((?!api|_next/static|_next/image|env.js|icon.svg|favicon.ico|robots.txt|sitemap.xml|llms.txt|llms-full.txt).*)",
       missing: [{ type: "header", key: "next-router-prefetch" }],
     },
   ],

@@ -16,6 +16,35 @@ import { MarkdownPreview } from "./markdown-preview";
 import { QUESTION_KIND_LABEL, rubricTotal } from "./authoring-model";
 import { EvsPicker } from "./evs-picker";
 import { hasErrors, itemPatch, itemToForm, validateItemForm, type ItemForm, type ItemFormErrors } from "./item-form";
+import { QuestionDialog } from "./questions-tab";
+
+const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+/** Extract an 11-character YouTube video id from a URL or bare id for inline portal preview. */
+function youtubeVideoId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (YT_ID_RE.test(trimmed)) return trimmed;
+  try {
+    const u = new URL(trimmed);
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "youtu.be") {
+      const seg = u.pathname.split("/").filter(Boolean)[0] ?? "";
+      return YT_ID_RE.test(seg) ? seg : null;
+    }
+    if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+      const v = u.searchParams.get("v") ?? "";
+      if (YT_ID_RE.test(v)) return v;
+      const parts = u.pathname.split("/").filter(Boolean);
+      const idx = parts.findIndex((p) => p === "embed" || p === "shorts" || p === "live");
+      const seg = idx >= 0 ? (parts[idx + 1] ?? "") : "";
+      return YT_ID_RE.test(seg) ? seg : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 const PROVIDERS: { value: VideoProvider; label: string; help: string; placeholder: string }[] = [
   { value: "EVS", label: "Video service (EVS)", help: "The id of a video on your video service.", placeholder: "Video id" },
@@ -90,20 +119,40 @@ function ItemEditorForm({ course, rights, item, onDirty, onDeleted }: { course: 
 
   const applyItem = (next: AdminItem) => {
     qc.setQueryData(itemKey(course.id, next.id), next);
+    setCourse((c) => ({
+      ...c,
+      sections: c.sections.map((s) => ({
+        ...s,
+        items: s.items.map((it) =>
+          it.id !== next.id
+            ? it
+            : {
+                ...it,
+                title: next.title,
+                isPreview: next.isPreview,
+                durationSeconds: next.durationSeconds,
+                lectureKind: next.kind === "LECTURE" ? next.lecture.lectureKind : it.lectureKind,
+                videoStatus: next.kind === "LECTURE" ? next.lecture.videoStatus : it.videoStatus,
+                meta: next.kind === "QUIZ" ? { ...it.meta, questions: next.quiz.questionIds.length } : it.meta,
+              },
+        ),
+      })),
+    }));
     void qc.invalidateQueries({ queryKey: courseKey(course.id) });
   };
   const save = useMutation({
-    mutationFn: async () => {
-      const { patch, questionIds } = itemPatch(base.current, form);
+    mutationFn: async (submitted: ItemForm) => {
+      const { patch, questionIds } = itemPatch(base.current, submitted);
       let next = item;
       if (Object.keys(patch).length) next = await api().authoring.items.update(course.id, item.id, patch);
       if (questionIds) next = await api().authoring.items.setQuestions(course.id, item.id, questionIds);
       return next;
     },
     meta: { silent: true },
-    onSuccess: (next) => {
+    onSuccess: (next, submitted) => {
       base.current = itemToForm(next);
-      setForm(base.current);
+      // Keep newer local edits made while the save request was in flight.
+      setForm((cur) => (JSON.stringify(cur) === JSON.stringify(submitted) ? base.current : cur));
       applyItem(next);
       toast.success({ title: "Saved." });
     },
@@ -125,7 +174,7 @@ function ItemEditorForm({ course, rights, item, onDirty, onDeleted }: { course: 
   const submit = () => {
     const e = validateItemForm(form);
     setErrors(e);
-    if (!hasErrors(e)) save.mutate();
+    if (!hasErrors(e)) save.mutate(form);
   };
   const set = (p: Partial<ItemForm>) => setForm((f) => ({ ...f, ...p }));
 
@@ -207,12 +256,32 @@ function LectureFields({ course, item, form, set, errors, disabled, onItem }: Fi
   const setL = (p: Partial<NonNullable<ItemForm["lecture"]>>) => set({ lecture: { ...l, ...p } });
   const evs = useQuery({ queryKey: qk.admin.area("evs-status"), queryFn: () => api().authoring.evs.status(), staleTime: 5 * 60_000, enabled: l.lectureKind === "VIDEO" });
   const [picking, setPicking] = useState(false);
+  const defaultedProvider = useRef(false);
+  useEffect(() => {
+    if (defaultedProvider.current) return;
+    if (l.lectureKind === "VIDEO" && evs.data && !evs.data.configured && !item.lecture.videoRef && !l.videoRef && l.videoProvider === "EVS") {
+      defaultedProvider.current = true;
+      setL({ videoProvider: "YOUTUBE" });
+    }
+  });
   const provider = PROVIDERS.find((p) => p.value === l.videoProvider) ?? PROVIDERS[0]!;
+  const ytPreviewId = l.videoProvider === "YOUTUBE" ? youtubeVideoId(l.videoRef) : null;
 
   return (
     <>
       {l.lectureKind === "VIDEO" ? (
-        <DetailSection title="Video" action={<span className="text-[13px]">Status: <VideoStatusText status={item.lecture.videoStatus} /></span>}>
+        <DetailSection
+          title="Video"
+          action={
+            item.lecture.videoRef ? (
+              <span className="text-[13px]">
+                Status: <VideoStatusText status={item.lecture.videoStatus} />
+              </span>
+            ) : (
+              <span className="text-[13px] text-muted-foreground">No video yet</span>
+            )
+          }
+        >
           <div className="space-y-4">
             <Field label="Source" htmlFor={`${id}-provider`}>
               <Select id={`${id}-provider`} value={l.videoProvider} onValueChange={(v) => setL({ videoProvider: v as VideoProvider })} disabled={disabled} options={PROVIDERS.map((p) => ({ value: p.value, label: p.label }))} data-testid="video-provider" />
@@ -225,19 +294,38 @@ function LectureFields({ course, item, form, set, errors, disabled, onItem }: Fi
                 l.videoProvider === "EVS" && evs.data && !evs.data.canListVideos
                   ? evs.data.configured
                     ? "Paste the video id from your video service. Browsing the library needs a read key in the EVS settings."
-                    : "The video service is not connected yet. An administrator sets it up under Settings, then paste the video id from it here."
+                    : "The video service is not connected yet. Choose YouTube to embed a YouTube link right in your portal."
                   : provider.help
               }
             >
               <div className="flex gap-2">
                 <Input id={`${id}-ref`} value={l.videoRef} maxLength={500} placeholder={provider.placeholder} disabled={disabled} onChange={(e) => setL({ videoRef: e.target.value })} aria-invalid={!!errors.videoRef || undefined} data-testid="video-ref" />
+                {l.videoRef && !disabled ? (
+                  <Button type="button" variant="outline" onClick={() => setL({ videoRef: "" })} aria-label="Remove video link" data-testid="video-ref-clear">
+                    <Trash2 /> Remove
+                  </Button>
+                ) : null}
                 {l.videoProvider === "EVS" && evs.data?.canListVideos && !disabled ? (
-                  <Button variant="outline" onClick={() => setPicking(true)} data-testid="evs-choose">
+                  <Button type="button" variant="outline" onClick={() => setPicking(true)} data-testid="evs-choose">
                     <Library /> Choose from library
                   </Button>
                 ) : null}
               </div>
             </Field>
+            {ytPreviewId ? (
+              <div className="space-y-1.5" data-testid="video-youtube-preview">
+                <p className="text-xs font-medium text-muted-foreground">Portal preview (embedded inside your LMS)</p>
+                <div className="aspect-video w-full overflow-hidden rounded-lg border border-border bg-black">
+                  <iframe
+                    src={`https://www.youtube-nocookie.com/embed/${ytPreviewId}?rel=0`}
+                    title={item.title}
+                    className="h-full w-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                    allowFullScreen
+                  />
+                </div>
+              </div>
+            ) : null}
             {item.lecture.videoStatus === "FAILED" ? <p className="text-[13px] text-danger">The video service could not process this video. Upload it again there, or choose another one.</p> : null}
             {item.lecture.videoStatus === "PROCESSING" && l.videoRef ? <p className="text-[13px] text-muted-foreground">Still processing. This updates on its own when the video is ready.</p> : null}
           </div>
@@ -463,11 +551,13 @@ function NumberField({ label, id, value, onChange, error, hint, disabled, suffix
 
 function QuizFields({ course, form, set, errors, disabled }: FieldsProps & { course: AdminCourse }) {
   const id = useId();
+  const qc = useQueryClient();
   const q = form.quiz!;
   const setQ = (p: Partial<NonNullable<ItemForm["quiz"]>>) => set({ quiz: { ...q, ...p } });
   const bank = useAllQuestions(course.id);
   const byId = useMemo(() => new Map((bank.data ?? []).map((x) => [x.id, x])), [bank.data]);
   const [adding, setAdding] = useState(false);
+  const [creatingQ, setCreatingQ] = useState(false);
   const move = (i: number, d: -1 | 1) => {
     const next = q.questionIds.slice();
     const [x] = next.splice(i, 1);
@@ -502,9 +592,14 @@ function QuizFields({ course, form, set, errors, disabled }: FieldsProps & { cou
           title={`Questions in this quiz (${q.questionIds.length})`}
           action={
             !disabled ? (
-              <Button size="sm" variant="ghost" onClick={() => setAdding((a) => !a)} data-testid="quiz-add-questions">
-                <Plus /> {adding ? "Done adding" : "Add from bank"}
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button type="button" size="sm" variant="outline" onClick={() => setCreatingQ(true)} data-testid="quiz-new-question">
+                  <Plus /> New question
+                </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setAdding((a) => !a)} data-testid="quiz-add-questions">
+                  <Plus /> {adding ? "Done adding" : "Add from bank"}
+                </Button>
+              </div>
             ) : null
           }
           testId="quiz-questions"
@@ -541,6 +636,23 @@ function QuizFields({ course, form, set, errors, disabled }: FieldsProps & { cou
             <p className="text-[13.5px] text-muted-foreground">No questions yet. Add them from the course question bank (the Questions tab).</p>
           )}
           {adding ? <BankPicker bank={bank.data ?? []} loading={bank.isPending} selected={q.questionIds} onToggle={(qid, on) => setQ({ questionIds: on ? [...q.questionIds, qid] : q.questionIds.filter((x) => x !== qid) })} /> : null}
+          <QuestionDialog
+            course={course}
+            question={creatingQ ? "new" : null}
+            readOnly={disabled}
+            onClose={() => setCreatingQ(false)}
+            onSaved={(created) => {
+              if (created) {
+                qc.setQueryData<AdminQuestion[]>(qk.admin.list("questions", { courseId: course.id, all: true }), (old) =>
+                  old ? (old.some((x) => x.id === created.id) ? old : [...old, created]) : [created],
+                );
+                if (!q.questionIds.includes(created.id)) {
+                  setQ({ questionIds: [...q.questionIds, created.id] });
+                }
+              }
+              void qc.invalidateQueries({ queryKey: qk.admin.list("questions") });
+            }}
+          />
         </DetailSection>
       ) : (
         <DetailSection title="Random draw">

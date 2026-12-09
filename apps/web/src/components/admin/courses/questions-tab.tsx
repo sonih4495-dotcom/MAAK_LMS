@@ -158,7 +158,7 @@ export function QuestionsTab({ course, rights }: { course: AdminCourse; rights: 
 
 // ─── Editor ─────────────────────────────────────────────────────────────────
 
-function QuestionDialog({ course, question, readOnly, onClose, onSaved }: { course: AdminCourse; question: AdminQuestion | "new" | null; readOnly: boolean; onClose: () => void; onSaved: () => void }) {
+export function QuestionDialog({ course, question, readOnly, onClose, onSaved }: { course: AdminCourse; question: AdminQuestion | "new" | null; readOnly: boolean; onClose: () => void; onSaved: (saved?: AdminQuestion) => void }) {
   const [form, setForm] = useState<QuestionForm>(emptyQuestion());
   const [errors, setErrors] = useState<QuestionErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
@@ -174,8 +174,8 @@ function QuestionDialog({ course, question, readOnly, onClose, onSaved }: { cour
       return question && question !== "new" ? api().authoring.questions.update(course.id, question.id, body) : api().authoring.questions.create(course.id, body);
     },
     meta: { silent: true },
-    onSuccess: () => {
-      onSaved();
+    onSuccess: (saved) => {
+      onSaved(saved);
       toast.success({ title: question === "new" ? "Question added to the bank." : "Question saved." });
       onClose();
     },

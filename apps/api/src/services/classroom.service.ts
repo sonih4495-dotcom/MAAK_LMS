@@ -142,7 +142,7 @@ async function writableItem(actor: Actor, itemId: string) {
   if (granted.preview) throw conflict("This is a free preview: enroll to track your progress", "PREVIEW");
   if (!granted.enrollmentId) throw conflict("Staff preview: progress is not recorded", "STAFF_PREVIEW");
   const lecture = granted.item.kind === "LECTURE" ? await classroomRepo.lecture(itemId) : undefined;
-  return { granted, enrollmentId: granted.enrollmentId, lectureKind: lecture?.lecture_kind ?? null };
+  return { granted, enrollmentId: granted.enrollmentId, lectureKind: lecture?.lecture_kind ?? null, videoProvider: lecture?.video_provider ?? null };
 }
 
 /** A player heartbeat. Completes the video (and maybe the course) once enough was really watched. */
@@ -180,10 +180,11 @@ export async function beat(actor: Actor, itemId: string, input: ProgressBeat): P
   });
 }
 
-/** "Mark as done" for articles and PDFs (quizzes, assignments and videos complete themselves). */
+/** "Mark as done" for articles, PDFs and YouTube embeds (quizzes, assignments and hosted videos complete themselves). */
 export async function complete(actor: Actor, itemId: string): Promise<ProgressResult> {
-  const { granted, enrollmentId, lectureKind } = await writableItem(actor, itemId);
-  if (lectureKind !== "ARTICLE" && lectureKind !== "PDF") throw conflict("This item completes by itself", "ITEM_COMPLETES_ITSELF");
+  const { granted, enrollmentId, lectureKind, videoProvider } = await writableItem(actor, itemId);
+  const manual = lectureKind === "ARTICLE" || lectureKind === "PDF" || (lectureKind === "VIDEO" && videoProvider === "YOUTUBE");
+  if (!manual) throw conflict("This item completes by itself", "ITEM_COMPLETES_ITSELF");
   return withTransaction(async (trx, fx) => {
     await classroomRepo.lockEnrollment(enrollmentId, trx);
     const done = await markItemComplete({ userId: actor.id, courseId: granted.course.id, itemId }, trx, fx);

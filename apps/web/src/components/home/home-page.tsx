@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Search } from "lucide-react";
-import type { LearningEntry } from "@open-lms/types";
+import type { AcademyMeta, Category, LearningEntry } from "@open-lms/types";
+import type { CatalogShelves } from "@open-lms/api-client";
 import { Button, Input, Skeleton } from "@open-lms/ui";
 import { CourseCover } from "@/components/course/course-cover";
 import { ProgressLine } from "@/components/course/progress-line";
@@ -21,7 +22,15 @@ import { qk } from "@/lib/query-keys";
 import { CourseRail, RailCell, RailTrack } from "./course-rail";
 
 /** The home page: hero, continue learning, the catalog shelves, categories and how it works. */
-export function HomePage() {
+export function HomePage({
+  initialMeta,
+  initialShelves,
+  initialCategories,
+}: {
+  initialMeta?: AcademyMeta | null;
+  initialShelves?: CatalogShelves | null;
+  initialCategories?: Category[] | null;
+} = {}) {
   const { status } = useAuth();
   const { currency, ready } = useDisplayCurrency();
   const { toggle } = useSaveCourse();
@@ -30,28 +39,30 @@ export function HomePage() {
     queryFn: () => api().catalog.featured(currency),
     enabled: ready && status !== "loading",
   });
-  const shelfLoading = shelves.isPending;
+  const shelfData = shelves.data ?? initialShelves ?? undefined;
+  const shelfLoading = !shelfData && shelves.isPending;
 
   return (
     <FullWidth>
-      <Hero />
+      <Hero initialMeta={initialMeta} />
       <div className="mx-auto w-full max-w-[1200px] space-y-16 px-4 pb-20 pt-4 sm:px-6">
         {status === "signed-in" ? <ContinueLearning /> : null}
-        <CourseRail title="Featured" lead="Picked by the academy." courses={shelves.data?.featured} loading={shelfLoading} href="/courses" hrefLabel="All courses" onToggleSave={toggle} testId="rail-featured" />
-        <CourseRail title="Popular" lead="What most learners are taking." courses={shelves.data?.popular} loading={shelfLoading} href={catalogHref({ sort: "popular" })} onToggleSave={toggle} testId="rail-popular" />
-        <Categories />
-        <CourseRail title="New" lead="Recently published." courses={shelves.data?.newest} loading={shelfLoading} href={catalogHref({ sort: "newest" })} onToggleSave={toggle} testId="rail-new" />
-        <CourseRail title="Free" lead="Start without paying anything." courses={shelves.data?.free} loading={shelfLoading} href={catalogHref({ price: "free" })} onToggleSave={toggle} testId="rail-free" />
-        {shelves.isError ? <p className="text-[14px] text-muted-foreground">The course list did not load. Refresh the page to try again.</p> : null}
+        <CourseRail title="Featured" lead="Picked by the academy." courses={shelfData?.featured} loading={shelfLoading} href="/courses" hrefLabel="All courses" onToggleSave={toggle} testId="rail-featured" />
+        <CourseRail title="Popular" lead="What most learners are taking." courses={shelfData?.popular} loading={shelfLoading} href={catalogHref({ sort: "popular" })} onToggleSave={toggle} testId="rail-popular" />
+        <Categories initialCategories={initialCategories} />
+        <CourseRail title="New" lead="Recently published." courses={shelfData?.newest} loading={shelfLoading} href={catalogHref({ sort: "newest" })} onToggleSave={toggle} testId="rail-new" />
+        <CourseRail title="Free" lead="Start without paying anything." courses={shelfData?.free} loading={shelfLoading} href={catalogHref({ price: "free" })} onToggleSave={toggle} testId="rail-free" />
+        {shelves.isError && !shelfData ? <p className="text-[14px] text-muted-foreground">The course list did not load. Refresh the page to try again.</p> : null}
         <HowItWorks />
       </div>
     </FullWidth>
   );
 }
 
-function Hero() {
+function Hero({ initialMeta }: { initialMeta?: AcademyMeta | null }) {
   const router = useRouter();
-  const { data: meta, isPending } = useAcademyMeta();
+  const { data: metaData, isPending } = useAcademyMeta();
+  const meta = metaData ?? initialMeta ?? null;
   const name = useProductName();
   const [q, setQ] = useState("");
   return (
@@ -59,7 +70,7 @@ function Hero() {
       <div className="mx-auto grid w-full max-w-[1200px] gap-8 px-4 pb-14 pt-12 sm:px-6 sm:pt-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] lg:items-end lg:pb-20 lg:pt-24">
         <div className="min-w-0 animate-rise">
           <p className="mb-4 text-[12.5px] font-semibold uppercase tracking-[0.12em] text-primary">{name}</p>
-          {isPending ? (
+          {!meta && isPending ? (
             <Skeleton className="h-14 w-4/5" />
           ) : (
             <h1 className="text-balance font-display text-[40px] font-semibold leading-[1.02] tracking-[-0.03em] sm:text-[56px] lg:text-[68px]">{meta?.tagline?.trim() || "Learn by doing, at your own pace."}</h1>
@@ -162,9 +173,9 @@ function ResumeCard({ entry }: { entry: LearningEntry }) {
   );
 }
 
-function Categories() {
+function Categories({ initialCategories }: { initialCategories?: Category[] | null }) {
   const q = useQuery({ queryKey: qk.categories, queryFn: () => api().catalog.categories(), staleTime: 5 * 60_000, meta: { silent: true } });
-  const cats = (q.data ?? []).filter((c) => c.courseCount > 0);
+  const cats = ((q.data ?? initialCategories) ?? []).filter((c) => c.courseCount > 0);
   if (!cats.length) return null;
   return (
     <section className="animate-rise border-y border-border py-8" aria-labelledby="categories-title" data-testid="home-categories">

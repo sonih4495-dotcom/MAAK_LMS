@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import type { CourseCard as CourseCardDto, Instructor } from "@open-lms/types";
 import { Globe } from "lucide-react";
 import { Skeleton, SkeletonText } from "@open-lms/ui";
 import { CourseCard, CourseCardSkeleton, CourseGrid } from "@/components/course/course-card";
@@ -13,18 +14,25 @@ import { qk } from "@/lib/query-keys";
 import { safeHref } from "@/lib/text";
 
 /** /instructors/[username]: who they are, then their published courses. */
-export function InstructorPage({ username }: { username: string }) {
+export function InstructorPage({
+  username,
+  initialData,
+}: {
+  username: string;
+  initialData?: { instructor: Instructor; courses: CourseCardDto[] } | null;
+}) {
   const q = useQuery({ queryKey: qk.instructor(username), queryFn: () => api().catalog.instructor(username) });
   const { toggle } = useSaveCourse();
+  const data = q.data ?? initialData ?? null;
 
-  if (q.isError) {
+  if (q.isError && !data) {
     return (
       <Page>
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       </Page>
     );
   }
-  if (!q.data) {
+  if (!data) {
     return (
       <Page width="content">
         <div className="flex items-center gap-5">
@@ -43,7 +51,7 @@ export function InstructorPage({ username }: { username: string }) {
       </Page>
     );
   }
-  const { instructor: i, courses } = q.data;
+  const { instructor: i, courses } = data;
   const site = i.website ? safeHref(i.website) : null;
   return (
     <Page>

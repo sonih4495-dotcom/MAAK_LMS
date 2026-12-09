@@ -49,6 +49,11 @@ if (isVercel) {
     void ensureRuntimeReady().then(() => next(), next);
   });
   vercelApp.use(createApp());
+  vercelApp.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    captureError(err, { where: "vercel-boot" });
+    if (res.headersSent) return;
+    res.status(500).json({ error: "Something went wrong", code: "INTERNAL" });
+  });
 }
 
 export default vercelApp;

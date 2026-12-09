@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
-import type { BundleCard as Bundle } from "@open-lms/types";
+import type { BundleCard as Bundle, BundleDetail } from "@open-lms/types";
 import { Button, EmptyState, Skeleton } from "@open-lms/ui";
 import { CourseCard, CourseCardSkeleton, CourseGrid } from "@/components/course/course-card";
 import { CourseCover } from "@/components/course/course-cover";
@@ -98,20 +98,21 @@ export function BundlesPage() {
 }
 
 /** /bundles/[slug] */
-export function BundlePage({ slug }: { slug: string }) {
+export function BundlePage({ slug, initialBundle }: { slug: string; initialBundle?: BundleDetail | null }) {
   const { currency, ready } = useDisplayCurrency();
   const { status } = useAuth();
   const { toggle } = useSaveCourse();
   const q = useQuery({ queryKey: qk.bundle(slug, currency), queryFn: () => api().catalog.bundle(slug, currency), enabled: ready && status !== "loading" });
+  const b = q.data ?? initialBundle ?? null;
 
-  if (q.isError) {
+  if (q.isError && !b) {
     return (
       <Page>
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       </Page>
     );
   }
-  if (!q.data) {
+  if (!b) {
     return (
       <Page>
         <Skeleton className="h-3 w-24" />
@@ -125,7 +126,6 @@ export function BundlePage({ slug }: { slug: string }) {
       </Page>
     );
   }
-  const b = q.data;
   const saving = savingLine(b);
   const path = bundleHref(b.slug);
   return (
