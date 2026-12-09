@@ -42,12 +42,26 @@ export function buildCsp(opts: { nonce: string; dev: boolean; media: string[]; v
   return directives.join("; ");
 }
 
+function endpointOrigin(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const u = new URL(trimmed);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 export function middleware(req: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
+  const configuredMedia = mediaOrigins(process.env.MEDIA_ORIGINS);
+  const s3Origin = endpointOrigin(process.env.S3_PUBLIC_ENDPOINT) ?? endpointOrigin(process.env.AWS_ENDPOINT_URL);
+  const media = s3Origin && !configuredMedia.includes(s3Origin) ? [...configuredMedia, s3Origin] : configuredMedia;
   const csp = buildCsp({
     nonce,
     dev: process.env.NODE_ENV !== "production",
-    media: mediaOrigins(process.env.MEDIA_ORIGINS),
+    media,
     video: mediaOrigins(process.env.VIDEO_ORIGINS),
   });
 
