@@ -17,8 +17,6 @@ import { closeQueues } from "./jobs/registry";
 import { closeDb, initDbTypes } from "./db/kysely";
 import { registerAllJobs } from "./jobs";
 
-let readyPromise: Promise<void> | null = null;
-
 async function initRuntime(): Promise<void> {
   for (const problem of assertProductionConfig()) logger.warn(`config: ${problem}`);
   for (const warning of productionWarnings()) logger.warn(`config: ${warning}`);
@@ -30,25 +28,27 @@ async function initRuntime(): Promise<void> {
   registerAllJobs();
 }
 
-function ensureRuntimeReady(): Promise<void> {
-  if (!readyPromise) {
-    readyPromise = initRuntime().catch((err) => {
-      readyPromise = null;
-      throw err;
-    });
-  }
-  return readyPromise;
-}
+const isVercel = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV || process.env.VERCEL_REGION);
 
-const isVercel = process.env.VERCEL === "1";
+let vercelExpressPromise: Promise<express.Express> | null = null;
+function ensureVercelApp(): Promise<express.Express> {
+  if (!vercelExpressPromise) {
+    vercelExpressPromise = initRuntime()
+      .then(() => createApp())
+      .catch((err) => {
+        vercelExpressPromise = null;
+        throw err;
+      });
+  }
+  return vercelExpressPromise;
+}
 
 const vercelApp = express();
 if (isVercel) {
   vercelApp.set("trust proxy", config.TRUST_PROXY);
-  vercelApp.use((_req, _res, next) => {
-    void ensureRuntimeReady().then(() => next(), next);
+  vercelApp.use((req, res, next) => {
+    void ensureVercelApp().then((app) => app(req, res, next), next);
   });
-  vercelApp.use(createApp());
   vercelApp.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     captureError(err, { where: "vercel-boot" });
     if (res.headersSent) return;
@@ -57,6 +57,9 @@ if (isVercel) {
 }
 
 export default vercelApp;
+if (typeof module === "object" && module !== null) {
+  module.exports = Object.assign(vercelApp, { default: vercelApp });
+}
 
 async function main(): Promise<void> {
   await initRuntime();

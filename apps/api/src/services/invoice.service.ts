@@ -9,7 +9,6 @@
  * is issued: editing the academy's legal details later never rewrites an old invoice.
  */
 import type { LmsSettings } from "@open-lms/types";
-import PDFDocument from "pdfkit";
 import { requireArea, type Actor } from "../core/context";
 import { conflict, notFound } from "../core/errors";
 import { newId } from "../core/ids";
@@ -138,7 +137,8 @@ export function pdfKeyFor(inv: Pick<InvoiceRow, "number" | "issued_at">): string
   return `invoices/${inv.issued_at.getUTCFullYear()}/${inv.number.replace(/[^A-Za-z0-9-]/g, "_")}.pdf`;
 }
 
-export function renderPdf(inv: InvoiceRow, orderNumber: string | null): Promise<Buffer> {
+export async function renderPdf(inv: InvoiceRow, orderNumber: string | null): Promise<Buffer> {
+  const { default: PDFDocument } = await import("pdfkit");
   const seller = inv.seller as { legalName: string; address: string; taxId: string | null; email: string | null };
   const buyer = inv.buyer as { name: string; email: string; country: string | null; region: string | null; taxId: string | null; addressLine: string | null; postalCode: string | null };
   const lines = inv.lines as unknown as InvoiceLine[];

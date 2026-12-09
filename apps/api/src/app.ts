@@ -91,7 +91,8 @@ export function createApp() {
   app.get("/api/ready", async (_req, res) => {
     try {
       await db.selectNoFrom((eb) => eb.val(1).as("one")).execute();
-      if (!(process.env.VERCEL === "1" && !process.env.REDIS_URL)) {
+      const isVercelEnv = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV || process.env.VERCEL_REGION);
+      if (!(isVercelEnv && !process.env.REDIS_URL?.trim())) {
         await redis().ping();
       }
       res.json({ ok: true });

@@ -12,7 +12,6 @@
  * the download URL, and a revoked certificate says so instead.
  */
 import type { Certificate } from "@open-lms/types";
-import PDFDocument from "pdfkit";
 import type { Actor } from "../core/context";
 import { conflict, notFound } from "../core/errors";
 import { storage } from "../integrations/storage";
@@ -84,7 +83,8 @@ export interface CertificatePdfInput {
 }
 
 /** A landscape A4 certificate, built-in fonts only. Exported for tests. */
-export function renderPdf(input: CertificatePdfInput): Promise<Buffer> {
+export async function renderPdf(input: CertificatePdfInput): Promise<Buffer> {
+  const { default: PDFDocument } = await import("pdfkit");
   const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 0, info: { Title: `Certificate ${input.serial}`, Author: input.academy, Subject: input.course } });
   const chunks: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {

@@ -13,7 +13,6 @@
  * Connection: DATABASE_URL, or DATABASE_SECRET_ARN + DB_* on AWS (see
  * apps/api/src/db/connection-config.ts).
  */
-import "dotenv/config";
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -24,6 +23,11 @@ const MIGRATIONS_DIR = process.env.MIGRATIONS_DIR || path.join(__dirname, "migra
 const LOCK_ID = 727_101; // stable advisory-lock key for this runner
 
 export async function migrate({ statusOnly = false, log = console.log } = {}): Promise<string[]> {
+  try {
+    await import("dotenv/config");
+  } catch {
+    /* optional outside local CLI runs */
+  }
   const client = new pg.Client(resolveConnectionConfig(process.env));
   await client.connect();
   const appliedNow: string[] = [];
